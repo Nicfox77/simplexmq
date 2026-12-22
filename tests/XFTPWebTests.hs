@@ -1,8 +1,8 @@
 {-# LANGUAGE DataKinds #-}
+{-# LANGUAGE ExplicitNamespaces #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 
 -- | Per-function tests for the xftp-web TypeScript XFTP client library.
@@ -27,10 +27,9 @@ import Data.List (intercalate)
 import qualified Data.List.NonEmpty as NE
 import Data.Word (Word8, Word16, Word32)
 import System.Random (randomIO)
-import Data.X509.Validation (Fingerprint (..))
 import Simplex.FileTransfer.Client (prepareChunkSizes)
 import Simplex.FileTransfer.Client.Main (decodeWebURI, encodeWebURI)
-import Simplex.FileTransfer.Description (FileDescription (..), FileSize (..), ValidFileDescription, pattern ValidFileDescription)
+import Simplex.FileTransfer.Description (FileDescription (..), FileSize (..), ValidFileDescription, data ValidFileDescription)
 import Simplex.FileTransfer.Protocol (FileParty (..), xftpBlockSize)
 import Simplex.FileTransfer.Transport (XFTPClientHello (..))
 import Simplex.FileTransfer.Types (FileHeader (..))
@@ -39,7 +38,7 @@ import qualified Simplex.Messaging.Crypto.Lazy as LC
 import Simplex.Messaging.Encoding
 import Simplex.Messaging.Encoding.String (strDecode, strEncode)
 import Simplex.Messaging.Transport.Server (loadFileFingerprint)
-import System.Directory (createDirectoryIfMissing, doesDirectoryExist, removeDirectoryRecursive)
+import System.Directory (createDirectoryIfMissing, doesDirectoryExist)
 import System.Environment (getEnvironment)
 import System.Exit (ExitCode (..))
 import System.Process (CreateProcess (..), StdStream (..), createProcess, proc, waitForProcess)
@@ -1743,7 +1742,6 @@ tsHandshakeTests = describe "protocol/handshake" $ do
       let signSeed = B.pack [1 .. 32]
           signSk = throwCryptoError $ Ed25519.secretKey signSeed
           signPk = Ed25519.toPublic signSk
-          signPkRaw = BA.convert signPk :: B.ByteString
           -- Generate DH key (X25519)
           dhSeed = B.pack [41 .. 72]
           dhSk = throwCryptoError $ X25519.secretKey dhSeed
@@ -2300,7 +2298,7 @@ tsChunkTests = describe "protocol/chunks" $ do
   describe "prepareChunkSizes" $ do
     it "matches Haskell for various sizes" $ do
       let sizes = [100, 65536, 130000, 200000, 500000, 800000, 5000000, 27262976 :: Int64]
-          hsResults = map prepareChunkSizes sizes
+          hsResults = map (NE.toList . prepareChunkSizes) sizes
           expected = B.intercalate "|" $ map (\cs -> B.intercalate "," $ map (strEncode . FileSize) cs) hsResults
       tsResult <-
         callNode $
@@ -2591,7 +2589,6 @@ tsDownloadTests = describe "download" $ do
   let privARaw = B.pack [1 .. 32]
       privA = throwCryptoError $ X25519.secretKey privARaw
       pubA = X25519.toPublic privA
-      pubARaw = BA.convert pubA :: B.ByteString
       privBRaw = B.pack [33 .. 64]
       privB = throwCryptoError $ X25519.secretKey privBRaw
       pubB = X25519.toPublic privB
@@ -2938,7 +2935,7 @@ tsIntegrationTests = describe "integration" $ do
 webHandshakeTest :: HasTestEnv => XFTPServerConfig STMFileStore -> FilePath -> Expectation
 webHandshakeTest cfg caFile = do
   withXFTPServerCfg cfg $ \_ -> do
-    Fingerprint fp <- loadFileFingerprint caFile
+    fp <- loadFileFingerprint caFile
     let fpStr = map (toEnum . fromIntegral) $ B.unpack $ strEncode fp
         addr = "xftp://" <> fpStr <> "@localhost:" <> xftpTestPort
     result <-
@@ -2980,7 +2977,7 @@ webHandshakeTest cfg caFile = do
 pingTest :: HasTestEnv => XFTPServerConfig STMFileStore -> FilePath -> Expectation
 pingTest cfg caFile = do
   withXFTPServerCfg cfg $ \_ -> do
-    Fingerprint fp <- loadFileFingerprint caFile
+    fp <- loadFileFingerprint caFile
     let fpStr = map (toEnum . fromIntegral) $ B.unpack $ strEncode fp
         addr = "xftp://" <> fpStr <> "@localhost:" <> xftpTestPort
     result <-
@@ -3002,7 +2999,7 @@ pingTest cfg caFile = do
 fullRoundTripTest :: HasTestEnv => XFTPServerConfig STMFileStore -> FilePath -> Expectation
 fullRoundTripTest cfg caFile = do
   withXFTPServerCfg cfg $ \_ -> do
-    Fingerprint fp <- loadFileFingerprint caFile
+    fp <- loadFileFingerprint caFile
     let fpStr = map (toEnum . fromIntegral) $ B.unpack $ strEncode fp
         addr = "xftp://" <> fpStr <> "@localhost:" <> xftpTestPort
     result <-
@@ -3082,7 +3079,7 @@ agentURIRoundTripTest = do
 agentUploadDownloadTest :: HasTestEnv => XFTPServerConfig STMFileStore -> FilePath -> Expectation
 agentUploadDownloadTest cfg caFile = do
   withXFTPServerCfg cfg $ \_ -> do
-    Fingerprint fp <- loadFileFingerprint caFile
+    fp <- loadFileFingerprint caFile
     let fpStr = map (toEnum . fromIntegral) $ B.unpack $ strEncode fp
         addr = "xftp://" <> fpStr <> "@localhost:" <> xftpTestPort
     result <-
@@ -3114,7 +3111,7 @@ agentUploadDownloadTest cfg caFile = do
 agentDeleteTest :: HasTestEnv => XFTPServerConfig STMFileStore -> FilePath -> Expectation
 agentDeleteTest cfg caFile = do
   withXFTPServerCfg cfg $ \_ -> do
-    Fingerprint fp <- loadFileFingerprint caFile
+    fp <- loadFileFingerprint caFile
     let fpStr = map (toEnum . fromIntegral) $ B.unpack $ strEncode fp
         addr = "xftp://" <> fpStr <> "@localhost:" <> xftpTestPort
     result <-
@@ -3145,7 +3142,7 @@ agentDeleteTest cfg caFile = do
 agentRedirectTest :: HasTestEnv => XFTPServerConfig STMFileStore -> FilePath -> Expectation
 agentRedirectTest cfg caFile = do
   withXFTPServerCfg cfg $ \_ -> do
-    Fingerprint fp <- loadFileFingerprint caFile
+    fp <- loadFileFingerprint caFile
     let fpStr = map (toEnum . fromIntegral) $ B.unpack $ strEncode fp
         addr = "xftp://" <> fpStr <> "@localhost:" <> xftpTestPort
     result <-
@@ -3178,7 +3175,7 @@ agentRedirectTest cfg caFile = do
 agentChunkSizeTest :: HasTestEnv => String -> String -> XFTPServerConfig STMFileStore -> FilePath -> Expectation
 agentChunkSizeTest replicaServer redirect cfg caFile = do
   withXFTPServerCfg cfg $ \_ -> do
-    Fingerprint fp <- loadFileFingerprint caFile
+    fp <- loadFileFingerprint caFile
     let fpStr = map (toEnum . fromIntegral) $ B.unpack $ strEncode fp
         addr = "xftp://" <> fpStr <> "@localhost:" <> xftpTestPort
     result <-
@@ -3232,7 +3229,7 @@ tsUploadHaskellDownloadTest :: HasTestEnv => XFTPServerConfig STMFileStore -> Fi
 tsUploadHaskellDownloadTest cfg caFile = do
   createDirectoryIfMissing False recipientFiles
   withXFTPServerCfg cfg $ \_ -> do
-    Fingerprint fp <- loadFileFingerprint caFile
+    fp <- loadFileFingerprint caFile
     let fpStr = map (toEnum . fromIntegral) $ B.unpack $ strEncode fp
         addr = "xftp://" <> fpStr <> "@localhost:" <> xftpTestPort
     (yamlDesc, originalData) <-
@@ -3266,7 +3263,7 @@ tsUploadRedirectHaskellDownloadTest :: HasTestEnv => XFTPServerConfig STMFileSto
 tsUploadRedirectHaskellDownloadTest cfg caFile = do
   createDirectoryIfMissing False recipientFiles
   withXFTPServerCfg cfg $ \_ -> do
-    Fingerprint fp <- loadFileFingerprint caFile
+    fp <- loadFileFingerprint caFile
     let fpStr = map (toEnum . fromIntegral) $ B.unpack $ strEncode fp
         addr = "xftp://" <> fpStr <> "@localhost:" <> xftpTestPort
     (yamlDesc, originalData) <-

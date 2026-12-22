@@ -12,6 +12,7 @@ import Control.Monad.Trans.Except (runExceptT)
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Either (isRight)
+import qualified Data.List.NonEmpty as L
 import qualified Data.Yaml as Y
 import Simplex.FileTransfer.Chunks (chunkSize0, chunkSize3, serverChunkSizes)
 import Simplex.FileTransfer.Client (prepareChunkSizes)
@@ -47,6 +48,7 @@ fileDescriptionTests = do
     describe "file description URIs" $ do
       it "round trip file description URI" testFileDescriptionURI
       it "round trip file description URI with extra JSON" testFileDescriptionURIExtras
+      it "parse file description URI without the slash after the scheme" testFileDescriptionURIWithoutSlash
 
 fileDescPath :: FilePath
 fileDescPath = "tests/fixtures/file_description.yaml"
@@ -199,8 +201,8 @@ testAcceptMaxNumber = do
 
 testFileDescriptionLimits :: IO ()
 testFileDescriptionLimits = do
-  let largestSplit = prepareChunkSizes (maxFileSizeHard - mb 1)
-      split64GB = prepareChunkSizes (gb 64 - mb 1)
+  let largestSplit = L.toList $ prepareChunkSizes (maxFileSizeHard - mb 1)
+      split64GB = L.toList $ prepareChunkSizes (gb 64 - mb 1)
   length largestSplit `shouldBe` 1282
   length split64GB `shouldBe` 16386
   validateFileDescription (descriptionOf largestSplit 16) `shouldSatisfy` isRight
@@ -216,7 +218,8 @@ testFileDescriptionLimits = do
   where
     FileDescription {chunks = fixtureChunks} = fileDesc
     fixtureReplicas = concatMap (\FileChunk {replicas} -> replicas) fixtureChunks
-    descriptionOf sizes n =
+    descriptionOf = descriptionWith Nothing
+    descriptionWith redirect sizes n =
       FileDescription
         { party = SFRecipient,
           size = FileSize $ sum $ map fromIntegral sizes,
@@ -225,11 +228,11 @@ testFileDescriptionLimits = do
           nonce = testCbNonce,
           chunkSize = FileSize chunkSize3,
           chunks = zipWith chunk [1 ..] sizes,
-          redirect = Nothing
+          redirect
         }
       where
         chunk chunkNo sz = FileChunk {chunkNo, chunkSize = FileSize sz, digest = FileDigest "ghi", replicas = take n $ cycle fixtureReplicas}
-    redirectDesc sizes = (descriptionOf sizes 1 :: FileDescription 'FRecipient) {redirect = Just RedirectFileInfo {size = FileSize 1024, digest = FileDigest "abc"}}
+    redirectDesc sizes = descriptionWith (Just RedirectFileInfo {size = FileSize 1024, digest = FileDigest "abc"}) sizes 1
 
 testSerializeFileDescription :: HasTestEnv => IO ()
 testSerializeFileDescription = withRemoveTmpFile $ do
@@ -250,6 +253,14 @@ testFileDescriptionURIExtras = do
   let descr = FileDescriptionURI SSSimplex vfd $ Just "{\"something\":\"extra\",\"more\":true}"
   strDecode (strEncode descr) `shouldBe` Right descr
 
+testFileDescriptionURIWithoutSlash :: IO ()
+testFileDescriptionURIWithoutSlash = do
+  vfd <- either fail pure $ validateFileDescription fileDesc
+  let descr = FileDescriptionURI SSSimplex vfd mempty
+      (prefix, rest) = B.splitAt 9 $ strEncode descr
+  prefix `shouldBe` "simplex:/"
+  strDecode ("simplex:" <> rest) `shouldBe` Right descr
+
 testHashChunks :: HasTestEnv => IO ()
 testHashChunks = do
   let sizes = [0, 65535, 65536, 100000, 200000]
@@ -265,7 +276,7 @@ testDecryptChunks =
     let fileHdr = smpEncode FileHeader {fileName = "testfile", fileExtra = Nothing}
         fileSize' = payloadSize - fileSizeLen - authTagSize
         content = B.replicate (fromIntegral fileSize' - B.length fileHdr) 'a'
-        chunkSizes = prepareChunkSizes payloadSize
+        chunkSizes = L.toList $ prepareChunkSizes payloadSize
         encSize = sum $ map fromIntegral chunkSizes
         chunkPaths = map (testPath . ("chunk" <>) . show) [1 .. length chunkSizes]
     B.writeFile srcPath content

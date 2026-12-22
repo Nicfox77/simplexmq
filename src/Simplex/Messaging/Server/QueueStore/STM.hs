@@ -270,6 +270,9 @@ instance StoreQueueClass q => QueueStoreClass q (STMQueueStore q) where
         | changed = q <$$ withLog "updateQueueTime" st (\sl -> logUpdateQueueTime sl (recipientId sq) t)
         | otherwise = pure $ Right q
 
+  updateQueuesTime :: STMQueueStore q -> SystemDate -> NonEmpty q -> IO (Either ErrorType ())
+  updateQueuesTime st t = fmap Right . mapM_ (\sq -> updateQueueTime st sq t)
+
   deleteStoreQueue :: STMQueueStore q -> q -> IO (Either ErrorType QueueRec)
   deleteStoreQueue st sq =
     withQueueRec qr delete
@@ -427,7 +430,7 @@ readQueueRecIO qr = maybe (Left AUTH) Right <$> readTVarIO qr
 withLog' :: Text -> TVar (Maybe (StoreLog 'WriteMode)) -> (StoreLog 'WriteMode -> IO ()) -> IO (Either ErrorType ())
 withLog' name sl action =
   readTVarIO sl
-    >>= maybe (pure $ Right ()) (E.try . E.uninterruptibleMask_ . action >=> bimapM logErr pure)
+    >>= maybe (pure $ Right ()) (E.uninterruptibleMask_ . E.try . action >=> bimapM logErr pure)
   where
     logErr :: E.SomeException -> IO ErrorType
     logErr e = logError ("STORE: " <> err) $> STORE err

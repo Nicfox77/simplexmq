@@ -10,6 +10,7 @@ import CoreTests.BatchingTests
 import CoreTests.CryptoFileTests
 import CoreTests.CryptoTests
 import CoreTests.EncodingTests
+import CoreTests.EthCryptoTests
 import CoreTests.LockTests
 import CoreTests.MsgStoreTests
 import CoreTests.RetryIntervalTests
@@ -46,6 +47,7 @@ import XFTPWebTests (xftpWebTests)
 import Fixtures
 import Simplex.Messaging.Agent.Store.Postgres.Migrations.App
 #else
+import AgentTests.MigrationTests (sqliteTempDirTests)
 import AgentTests.SchemaDump (schemaDumpTest)
 #endif
 
@@ -91,6 +93,7 @@ main = do
             describe "Encoding tests" encodingTests
             describe "Version range" versionRangeTests
             describe "Encryption tests" cryptoTests
+            describe "Ethereum crypto tests" ethCryptoTests
             describe "Encrypted files tests" cryptoFileTests
             describe "Message store tests" msgStoreTests
             describe "SOCKS settings tests" socksSettingsTests
@@ -108,6 +111,8 @@ main = do
 #endif
           describe "SMP server via TLS, memory message store" $ do
             describe "SMP syntax" $ serverSyntaxTests (transport @TLS)
+            describe "Web credentials" webCredentialTests
+            describe "TLS key exchange" tlsKeyExchangeTests
             before (pure (transport @TLS, ASType SQSMemory SMSMemory)) serverTests
           -- xdescribe "SMP server via WebSockets" $ do
           --   describe "SMP syntax" $ serverSyntaxTests (transport @WS)
@@ -146,6 +151,9 @@ main = do
           describe "Core tests" $ do
             describe "Retry interval tests" retryIntervalTests
             describe "Lock tests" lockTests
+#if !defined(dbPostgres)
+            describe "SQLite temporary directory" sqliteTempDirTests
+#endif
 #if defined(dbServerPostgres)
           describe "SMP server via TLS, postgres-only message store" $
             before (pure (transport @TLS, ASType SQSPostgres SMSPostgres)) $ describe "Timing of AUTH error" testTiming

@@ -1,6 +1,7 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE ExplicitNamespaces #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE LambdaCase #-}
@@ -9,7 +10,6 @@
 {-# LANGUAGE NumericUnderscores #-}
 {-# LANGUAGE OverloadedLists #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TupleSections #-}
 
@@ -26,9 +26,10 @@ import Control.Monad.Trans.Except
 import qualified Data.Aeson as J
 import Data.Bifunctor (first)
 import Data.ByteString.Builder (Builder, byteString)
-import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
+import Data.ByteString.Short (ShortByteString)
+import qualified Data.ByteString.Short as SB
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty)
 import qualified Data.List.NonEmpty as L
@@ -62,7 +63,7 @@ import Simplex.Messaging.Crypto.Entitlement (Entitlement (..), EntitlementProof 
 import qualified Simplex.Messaging.Crypto.Lazy as LC
 import Simplex.Messaging.Encoding
 import Simplex.Messaging.Encoding.String
-import Simplex.Messaging.Protocol (BlockingInfo, CommandError (..), EntityId (..), RcvPublicAuthKey, RcvPublicDhKey, RecipientId, SignedTransmission, pattern NoEntity)
+import Simplex.Messaging.Protocol (BlockingInfo, CommandError (..), EntityId (..), RcvPublicAuthKey, RcvPublicDhKey, RecipientId, SignedTransmission, data NoEntity)
 import Simplex.Messaging.Server (controlPortAuth, dummyVerifyCmd, verifyCmdAuthorization)
 import Simplex.Messaging.Server.Control (CPClientRole (..))
 import Simplex.Messaging.Server.Expiration
@@ -212,7 +213,7 @@ xftpServer cfg@XFTPServerConfig {xftpPort, transportConfig, inactiveClientExpira
                     _ -> EntNotChecked
               fst kp <$ TM.insert sessionId (HandshakeSent (snd kp) ent_) sessions
           let authPubKey = CertChainPubKey chain (C.signX509 serverSignKey $ C.publicToX509 k)
-              webIdentityProof = C.sign serverSignKey . (<> sessionId) <$> challenge_
+              webIdentityProof = C.sign serverSignKey . (<> SB.fromShort sessionId) <$> challenge_
               serverInfoBytes = LB.toStrict . J.encode <$> information
           let hs = XFTPServerHandshake {xftpVersionRange = xftpServerVRange, sessionId, authPubKey, webIdentityProof, serverInfoBytes}
           shs <- encodeXftp hs
@@ -250,7 +251,7 @@ xftpServer cfg@XFTPServerConfig {xftpPort, transportConfig, inactiveClientExpira
             case entCfg of
               Just cfg | entitlementValid now expiresAt -> do
                 keys <- asks $ entitlementKeys . config
-                liftIO (verifyEntitlement keys (BBSPresHeader sessionId) proof) >>= \case
+                liftIO (verifyEntitlement keys (BBSPresHeader $ SB.fromShort sessionId) proof) >>= \case
                   EVValid -> pure $ Just SessionEntitlement {expiresAt, entConfig = cfg}
                   r -> Nothing <$ logError ("entitlement not verified: " <> tshow r)
               _ -> pure Nothing
@@ -643,7 +644,7 @@ processXFTPRequest ent HTTP2Body {bodyPart} = \case
     logFileError e = logError $ "Error deleting file: " <> tshow e
 
     ackFileReception :: RecipientId -> FileRec -> M s FileResponse
-    ackFileReception rId fr = do
+    ackFileReception _rId _fr = do
       pure $ FRErr $ CMD PROHIBITED
       -- withFileLog (`logAckFile` rId)
       -- st <- asks fileStore
@@ -712,8 +713,8 @@ expireServerFiles itemDelay expCfg = do
           incFileStat filesExpired
         expireLoop st us now old
 
-randomId :: Int -> M s ByteString
-randomId n = atomically . C.randomBytes n =<< asks random
+randomId :: Int -> M s ShortByteString
+randomId n = atomically . C.randomShortBytes n =<< asks random
 
 getFileId :: M s XFTPFileId
 getFileId = fmap EntityId . randomId =<< asks (fileIdSize . config)
